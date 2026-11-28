@@ -30,7 +30,7 @@
 try{
 (function(){
 'use strict';
-const APP_VERSION='1.3.1';
+const APP_VERSION='1.3.2';
 /* La page HTML et ce fichier doivent être de la même version. Si le navigateur a gardé un ancien fichier
    en mémoire (cache), on recharge une fois les bons fichiers au lieu de démarrer à moitié. */
 (function checkVersion(){
@@ -253,18 +253,80 @@ function load(){
 }
 // remet en ordre un cahier abîmé (fichier modifié à la main, ancienne version…) au lieu de planter
 const BLOCK_TYPES=['math','text','op','graph','tree','img','tab'];
-function cleanRows(rows){ const out=(Array.isArray(rows)?rows:[]).filter(r=>r&&typeof r==='object'&&BLOCK_TYPES.includes(r.type))
-    .map(r=>{ const x=Object.assign({},r); if(!x.id||typeof x.id!=='string') x.id=uid();
-      if((x.type==='math'||x.type==='text') && typeof x.value!=='string') x.value='';
-      if(x.type!=='math'&&x.type!=='text'&&(!x.value||typeof x.value!=='object')) delete x.value; return x; });
+/* ---------- Sécurité : tout ce qui vient d'un fichier (ou de la mémoire du navigateur) est vérifié ----------
+   Un fichier .mathdys peut venir de n'importe qui : on ne garde que des données simples, de taille raisonnable,
+   on retire les commandes LaTeX qui fabriquent des liens ou du HTML, et les images doivent être de vraies images. */
+const LIM={str:20000, img:8e6, items:500, depth:8, rows:3000, pages:2000, file:40e6};
+const BADKEY=new Set(['__proto__','constructor','prototype']);
+function cleanJSON(v,d){
+  if(d>LIM.depth) return null;
+  if(typeof v==='string') return v.length>LIM.str?v.slice(0,LIM.str):v;
+  if(typeof v==='number') return Number.isFinite(v)?v:0;
+  if(typeof v==='boolean'||v===null) return v;
+  if(Array.isArray(v)) return v.slice(0,LIM.items).map(x=>cleanJSON(x,d+1));
+  if(typeof v==='object'){ const o={}; let n=0; for(const k of Object.keys(v)){ if(BADKEY.has(k)||++n>LIM.items) continue; o[k]=cleanJSON(v[k],d+1); } return o; }
+  return null;
+}
+const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const str=(v,max)=>typeof v==='string'?v.slice(0,max||LIM.str):'';
+// commandes LaTeX qui peuvent fabriquer des liens ou des attributs HTML : retirées (le texte reste)
+const safeLatex=v=>str(v).replace(/\\(?:href|url|htmlData|htmlStyle|class|cssId|includegraphics)(?![a-zA-Z])/g,'');
+const IMG_RE=/^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/;
+function cleanValue(type,v){
+  if(type==='math') return safeLatex(v);
+  if(type==='text') return str(v);
+  if(!isObj(v)) return undefined;
+  if(type==='img'){ const src=(typeof v.src==='string'&&v.src.length<=LIM.img&&IMG_RE.test(v.src))?v.src:''; return {src, w:[40,65,100].includes(v.w)?v.w:100}; }
+  const o=cleanJSON(v,0);
+  if(type==='graph'){ if(!Array.isArray(o.fns)) return undefined; o.fns=o.fns.slice(0,12).map(safeLatex); if(!o.fns.length) o.fns=[''];
+    const w=o.view; o.view=(isObj(w)&&['xmin','xmax','ymin','ymax'].every(k=>typeof w[k]==='number'&&Math.abs(w[k])<1e9)&&w.xmin<w.xmax&&w.ymin<w.ymax)?w:null; }
+  if(type==='tree'){ if(!Array.isArray(o.levels)||!o.levels.length||!o.levels.every(Array.isArray)) return undefined;
+    o.levels=o.levels.slice(0,6).map(l=>l.slice(0,8).map(x=>str(x,40))); if(!isObj(o.p)) o.p={}; o.prod=o.prod!==false; }
+  if(type==='tab'){ if(!Array.isArray(o.xs)||!Array.isArray(o.lines)) return undefined; o.xs=o.xs.slice(0,30).map(x=>str(x,40));
+    o.lines=o.lines.filter(isObj).slice(0,20).map(l=>Object.assign(l,{kind:['sign','var','prod'].includes(l.kind)?l.kind:'sign',label:str(l.label,80),cells:isObj(l.cells)?l.cells:{}}));
+    if(o.xs.length<2||!o.lines.length) return undefined; }
+  if(type==='op'){ o.expr=str(o.expr,200); ['res','ret','cells'].forEach(k=>{ if(o[k]!==undefined&&!isObj(o[k])) o[k]={}; }); }
+  return o;
+}
+function cleanRows(rows){
+  const out=(Array.isArray(rows)?rows:[]).slice(0,LIM.rows).filter(r=>isObj(r)&&BLOCK_TYPES.includes(r.type)).map(r=>{
+    const x={id:(typeof r.id==='string'&&/^[\w-]{1,40}$/.test(r.id))?r.id:uid(), type:r.type};
+    const v=cleanValue(r.type,r.value); if(v!==undefined) x.value=v;
+    if(r.locked===true) x.locked=true; return x; });
   const seen=new Set(); out.forEach(r=>{ if(seen.has(r.id)) r.id=uid(); seen.add(r.id); });
   if(!out.length) out.push({id:uid(),type:'math',value:''}); return out; }
+function cleanPage(p){
+  const q={id:(typeof p.id==='string'&&/^[\w-]{1,40}$/.test(p.id))?p.id:uid(), title:str(p.title,200), rows:cleanRows(p.rows)};
+  if(typeof p.subject==='string'&&p.subject.trim()) q.subject=str(p.subject,40);
+  if(typeof p.fileName==='string'&&p.fileName) q.fileName=str(p.fileName,255);
+  if(typeof p.suggest==='string'&&p.suggest) q.suggest=str(p.suggest,255);
+  if(p.dirty===true) q.dirty=true;
+  if(isObj(p.exam)) q.exam={start:str(p.exam.start,40),end:str(p.exam.end,40)||undefined,calc:p.exam.calc===true,graph:p.exam.graph===true};
+  return q; }
+function cleanSettings(s){
+  const D=defaults().settings, o=Object.assign({},D);
+  if(!isObj(s)) return o;
+  for(const k of Object.keys(D)){ if(!(k in s)||BADKEY.has(k)) continue; const v=s[k];
+    if(D[k]===null||typeof D[k]==='object') continue; // traités à part
+    if(typeof v===typeof D[k]) o[k]=typeof v==='string'?v.slice(0,k==='abbr'?5000:200):v; }
+  const clamp=(k,a,b)=>{ if(!(o[k]>=a&&o[k]<=b)) o[k]=D[k]; };
+  clamp('fs',12,48); clamp('lh',1,3); clamp('rate',0.3,2);
+  if(!['primaire','college','lycee'].includes(o.level)) o.level=D.level;
+  if(!['auto','on','off'].includes(o.vkb)) o.vkb=D.vkb;
+  if(!/^[\w '",-]{1,120}$/.test(o.font)) o.font=D.font;
+  o.tipsSeen=Array.isArray(s.tipsSeen)?s.tipsSeen.filter(x=>typeof x==='string').slice(0,200).map(x=>x.slice(0,60)):[];
+  o.themeV=typeof s.themeV==='number'?s.themeV:0;
+  const x=s.exam; o.exam=(isObj(x)&&x.on===true)?{on:true,calc:x.calc===true,graph:x.graph===true,code:str(x.code,200),start:str(x.start,40),page:str(x.page,40)}:null;
+  return o; }
 function sanitize(st){
-  if(!st||typeof st!=='object') return defaults();
-  st.pages=(Array.isArray(st.pages)?st.pages:[]).filter(p=>p&&typeof p==='object').map(p=>{ if(!p.id) p.id=uid(); p.rows=cleanRows(p.rows); if(typeof p.title!=='string') p.title=''; return p; });
+  if(!isObj(st)) return defaults();
+  st={pages:st.pages, current:typeof st.current==='string'?st.current:'', settings:st.settings, seenHelp:st.seenHelp, lastBackup:typeof st.lastBackup==='string'?st.lastBackup.slice(0,40):undefined};
+  st.pages=(Array.isArray(st.pages)?st.pages:[]).slice(0,LIM.pages).filter(isObj).map(cleanPage);
+  const ids=new Set(); st.pages.forEach(p=>{ if(ids.has(p.id)) p.id=uid(); ids.add(p.id); });
   if(!st.pages.length){ const d=defaults(); st.pages=d.pages; st.current=d.current; }
   if(!st.pages.some(p=>p.id===st.current)) st.current=st.pages[0].id;
-  st.settings=Object.assign(defaults().settings, (st.settings&&typeof st.settings==='object')?st.settings:{});
+  st.settings=cleanSettings(st.settings);
+  st.seenHelp=st.seenHelp===true;
   if(!st.settings.themeV){ if(st.settings.theme==='clair') st.settings.theme='auto'; st.settings.themeV=1; }
   if(!['auto','clair','creme','sombre'].includes(st.settings.theme)) st.settings.theme='auto';
   if(st.settings.exam && !st.pages.some(p=>p.id===st.settings.exam.page)) st.settings.exam.page=st.current;
@@ -377,13 +439,19 @@ function makeRowEl(row){
     });
   }
   if(row.locked){ el.classList.add('locked'); const bd=document.createElement('span'); bd.className='lockbadge'; bd.textContent='Énoncé'; body.append(bd); }
-  if(row.type==='math') buildMath(row,body);
-  else if(row.type==='text') buildText(row,body);
-  else if(row.type==='graph') buildGraph(row,body);
-  else if(row.type==='tree') buildTree(row,body);
-  else if(row.type==='img') buildImg(row,body);
-  else if(row.type==='tab') buildTab(row,body);
-  else buildOp(row,body);
+  try{
+    if(row.type==='math') buildMath(row,body);
+    else if(row.type==='text') buildText(row,body);
+    else if(row.type==='graph') buildGraph(row,body);
+    else if(row.type==='tree') buildTree(row,body);
+    else if(row.type==='img') buildImg(row,body);
+    else if(row.type==='tab') buildTab(row,body);
+    else buildOp(row,body);
+  }catch(err){ // bloc illisible (fichier abîmé) : on l'annonce au lieu de planter, et on propose de le remettre à zéro
+    body.textContent=''; const m=document.createElement('div'); m.className='calcmsg'; m.textContent='Ce bloc est abîmé et ne peut pas s’afficher. ';
+    const b=document.createElement('button'); b.className='btn'; b.textContent='Le remettre à zéro';
+    b.addEventListener('click',()=>{ beforeStructural&&beforeStructural(); delete row.value; remountRow(row.id); scheduleSave(); });
+    m.append(b); body.append(m); try{ console.warn('MathDys : bloc abîmé',err); }catch(e){} }
   return el;
 }
 
@@ -412,13 +480,15 @@ function mfFocus(mf,where){
 }
 function vkbOn(){ const v=state.settings.vkb||'auto'; if(v==='on') return true; if(v==='off') return false;
   try{ return matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches; }catch(e){ return false; } }
+const SAFE_MACROS={href:{args:2,def:'#2'},htmlData:{args:2,def:'#2'},htmlStyle:{args:2,def:'#2'},class:{args:2,def:'#2'},cssId:{args:2,def:'#2'},url:{args:1,def:'\\text{#1}'}};
 function setupMF(mf,value,ph){
+  try{ mf.macros=Object.assign({},mf.macros,SAFE_MACROS); }catch(e){}
   try{ mf.mathVirtualKeyboardPolicy=vkbOn()?'auto':'manual'; }catch(e){}
   try{ mf.inlineShortcuts=shortcutsFor(mf.inlineShortcuts); }catch(e){}
   try{ mf.smartFence=true; mf.smartSuperscript=true; }catch(e){}
   try{ mf.menuItems=[]; }catch(e){}
   try{ if(ph) mf.placeholder=ph; }catch(e){}
-  try{ mf.value=value; }catch(e){}
+  try{ mf.value=safeLatex(value); }catch(e){}
   mf.addEventListener('focus',()=>{ lastMF=mf; requestAnimationFrame(()=>colorParens(mf)); });
   mf.addEventListener('blur',()=>requestAnimationFrame(()=>colorParens(mf)));
   mf.addEventListener('input',()=>requestAnimationFrame(()=>colorParens(mf)));
@@ -2098,7 +2168,7 @@ function rowToHtml(r,mathml){
     if(mathml){ try{ const ML=window.MathLive; let m=ML&&ML.convertLatexToMathMl?ML.convertLatexToMathMl(r.value):null;
         if(m){ if(!/^<math/.test(m)) m='<math xmlns="http://www.w3.org/1998/Math/MathML">'+m+'</math>'; return '<p>'+m+'</p>'; } }catch(e){} }
     return '<p>'+esc(latexToUnicode(r.value))+'</p>'; }
-  if(r.type==='img') return r.value.src?'<p><img src="'+r.value.src+'" style="max-width:100%"></p>':'';
+  if(r.type==='img') return (r.value&&IMG_RE.test(r.value.src||''))?'<p><img src="'+esc(r.value.src)+'" style="max-width:100%"></p>':'';
   if(r.type==='graph'){ const cv=el&&el.querySelector('canvas'); let h='<p>'+esc(blockText(r,false))+'</p>';
     try{ if(cv) h+='<p><img src="'+cv.toDataURL('image/png')+'" width="600"></p>'; }catch(e){} return h; }
   if(r.type==='op'){ const g=el&&el.querySelector('.op-grid'); const n=g?(g.style.gridTemplateColumns||'').trim().split(/\s+/).length:0;
@@ -2182,13 +2252,13 @@ async function saveAll(){
   }catch(e){ if(e&&e.name==='AbortError') return; toast('Sauvegarde impossible ici'); }
 }
 function restoreAll(d,name){
-  const list=d.pages.filter(p=>p&&Array.isArray(p.rows));
+  const list=d.pages.filter(p=>isObj(p)&&Array.isArray(p.rows));
   const same=(a,b)=>a.title===b.title && JSON.stringify(a.rows.map(r=>[r.type,r.value]))===JSON.stringify(b.rows.map(r=>[r.type,r.value]));
   const fresh=list.filter(p=>!state.pages.some(q=>same(q,p)));
   if(!fresh.length){ toast('Toutes les pages de cette sauvegarde sont déjà dans ton cahier'); return; }
   ask('Ajouter '+fresh.length+' page'+(fresh.length>1?'s':'')+' de la sauvegarde « '+name+' » ? Tes pages actuelles sont gardées : rien n\u2019est effacé.',()=>{
     let first=null; const prev=page();
-    fresh.forEach(p=>{ const np={id:uid(),title:(typeof p.title==='string'&&p.title)||'Sans titre',subject:typeof p.subject==='string'?p.subject:undefined,rows:cleanRows(p.rows).map(r=>Object.assign({},r,{id:uid()})),exam:p.exam};
+    fresh.forEach(p=>{ const c=cleanPage(p); const np={id:uid(),title:c.title||'Sans titre',subject:c.subject,rows:c.rows.map(r=>Object.assign({},r,{id:uid()})),exam:c.exam};
       state.pages.push(np); if(!first) first=np; });
     if(isPristine(prev)) state.pages=state.pages.filter(q=>q!==prev);
     state.current=first.id; renderPage(); save(); toast(fresh.length+' page'+(fresh.length>1?'s':'')+' restaurée'+(fresh.length>1?'s':''));
@@ -2198,14 +2268,17 @@ async function openFile(){
   if(isExam() && !pendingExam) return examRefused('L\u2019ouverture d\u2019un fichier');
   if(window.showOpenFilePicker){
     try{ const [h]=await window.showOpenFilePicker({types:FTYPES.concat([{description:'JSON',accept:{'application/json':['.json']}}])});
-      const f=await h.getFile(); loadFileText(await f.text(), h.name, h); }
+      const f=await h.getFile(); const t=await readText(f); if(t!==null) loadFileText(t, h.name, h); }
     catch(e){ if(!e || e.name!=='AbortError') document.getElementById('fileIn').click(); else pendingExam=null; }
   } else document.getElementById('fileIn').click();
 }
 const KNOWN=Object.keys(BLOCKS);
+// un fichier trop gros (ou qui n'en est pas un) n'est même pas lu : rien ne peut bloquer la page
+async function readText(f){ if(!f) return null; if(f.size>LIM.file){ toast('« '+f.name+' » est trop gros pour être un fichier MathDys'); return null; } try{ return await f.text(); }catch(e){ toast('Impossible de lire « '+f.name+' »'); return null; } }
 function loadFileText(txt,name,handle){
+  name=str(name,255)||'fichier';
   let d=null; try{ d=JSON.parse(txt); }catch(e){}
-  if(d && d.app==='MathDys' && d.kind==='backup' && Array.isArray(d.pages)){ if(isExam()) return examRefused('La restauration'); restoreAll(d,name); return; }
+  if(d && d.app==='MathDys' && d.kind==='backup' && Array.isArray(d.pages)){ d.pages=d.pages.slice(0,LIM.pages); if(isExam()) return examRefused('La restauration'); restoreAll(d,name); return; }
   if(!d || d.app!=='MathDys' || !Array.isArray(d.rows)){ toast('« '+name+' » n’est pas un fichier MathDys'); return; }
   if(isExam() && !pendingExam) return examRefused('L\u2019ouverture d\u2019un fichier');
   const rows=cleanRows(d.rows).map(r=>Object.assign({},r,{id:uid()}));
@@ -2230,7 +2303,7 @@ function loadFileText(txt,name,handle){
   else toast(keptCopy?'« '+name+' » ouvert dans une nouvelle page (ta version modifiée est gardée)':'« '+name+' » ouvert');
 }
 on('saveBtn','click',()=>saveFile(false));
-on('fileIn','change',async e=>{ const f=e.target.files[0]; if(f) loadFileText(await f.text(), f.name, null); e.target.value=''; });
+on('fileIn','change',async e=>{ const f=e.target.files[0]; e.target.value=''; const t=await readText(f); if(t!==null) loadFileText(t, f.name, null); });
 let dragN=0; const dropEl=document.getElementById('drop');
 const hasFiles=e=>e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 window.addEventListener('dragenter',e=>{ if(hasFiles(e)){ dragN++; dropEl.classList.add('on'); } });
@@ -2239,7 +2312,7 @@ window.addEventListener('dragover',e=>{ if(hasFiles(e)) e.preventDefault(); });
 window.addEventListener('drop',async e=>{ if(!hasFiles(e)) return; e.preventDefault(); dragN=0; dropEl.classList.remove('on');
   const fs=[...e.dataTransfer.files]; if(!fs.length) return;
   if(isExam()) return examRefused('Le glisser-déposer de fichiers');
-  for(const f of fs){ if(/^image\//.test(f.type)) await addImage(f,currentId); else loadFileText(await f.text(), f.name, null); } });
+  for(const f of fs.slice(0,20)){ if(/^image\//.test(f.type)) await addImage(f,currentId); else { const t=await readText(f); if(t!==null) loadFileText(t, f.name, null); } } });
 on('imgIn','change',async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addImage(f,imgTarget||currentId); imgTarget=null; });
 // coller une capture d'écran n'importe où
 window.addEventListener('paste',async e=>{
@@ -2348,7 +2421,16 @@ function openRowMenu(id,anchor){
 const EX=()=>state.settings.exam||null;
 const isExam=()=>!!(state.settings.exam&&state.settings.exam.on);
 const examCut=what=>{ const x=EX(); if(!x||!x.on) return false; if(what==='calc') return !!x.calc; if(what==='graph') return !!x.graph; return true; };
-const hashCode=s=>{ let h=5381; for(const c of String(s)) h=((h<<5)+h+c.charCodeAt(0))|0; return String(h>>>0); };
+const hashCode=s=>{ let h=5381; for(const c of String(s)) h=((h<<5)+h+c.charCodeAt(0))|0; return String(h>>>0); }; // ancien format (examens déjà en cours)
+// code du professeur : jamais gardé en clair, seulement son empreinte SHA-256 avec un sel au hasard
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function sha(salt,code){ return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+'|'+code))); }
+async function makeCode(code){ if(!code) return '';
+  try{ const salt=hex(crypto.getRandomValues(new Uint8Array(16))); return 's2:'+salt+':'+await sha(salt,code); }catch(e){ return hashCode(code); } }
+async function checkCode(code,stored){ if(!stored) return true; const m=/^s2:([0-9a-f]+):([0-9a-f]+)$/.exec(stored);
+  if(!m) return hashCode(code)===stored; try{ return await sha(m[1],code)===m[2]; }catch(e){ return false; } }
+// essais du code : après 3 erreurs, il faut attendre (30 s, puis 1 min, 2 min…), pour qu'on ne puisse pas deviner au hasard
+let codeFails=0, codeLockUntil=0;
 const hhmm=d=>new Date(d).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
 function examRefused(what){ toast('Désactivé en mode examen : '+(what||'cet outil').replace(/^./,c=>c.toLowerCase())+'.'); return true; }
 let pendingExam=null;
@@ -2356,9 +2438,10 @@ function openExamDlg(){
   if(isExam()){ quitExam(); return; }
   document.getElementById('exCode').value=''; openDlg('examDlg');
 }
-function startExam(withFile){
+async function startExam(withFile){
+  const raw=document.getElementById('exCode').value.trim(); document.getElementById('exCode').value='';
   const o={on:true, calc:document.getElementById('exCalc').checked, graph:document.getElementById('exGraph').checked,
-    code:document.getElementById('exCode').value.trim()?hashCode(document.getElementById('exCode').value.trim()):'', start:new Date().toISOString()};
+    code:await makeCode(raw), start:new Date().toISOString()};
   document.getElementById('examDlg').classList.remove('open');
   if(withFile){ o.asked=Date.now(); pendingExam=o; openFile(); return; }
   const p=newPage(); p.title='Examen du '+new Date().toLocaleDateString('fr-FR'); p.subject='Examens';
@@ -2374,7 +2457,12 @@ function quitExam(){
   const done=()=>{ const p=state.pages.find(q=>q.id===x.page); if(p&&p.exam) p.exam.end=new Date().toISOString();
     state.settings.exam=null; applyExam(); renderPage(); save(); toast('Mode examen terminé'); };
   const late = x.start && Date.now()-new Date(x.start)>4*3600e3; // code oublié : plus nécessaire 4 h après le début
-  if(x.code && !late) ask('Code du professeur pour quitter le mode examen (si le code est perdu, il n\u2019est plus demandé 4 h après le début) :',v=>{ if(hashCode((v||'').trim())===x.code) done(); else toast('Code incorrect'); },{input:true,placeholder:'code',ok:'Quitter'});
+  if(x.code && !late){
+    const wait=Math.ceil((codeLockUntil-Date.now())/1000); if(wait>0){ toast('Trop d\u2019essais : attends encore '+wait+' s avant de retaper le code.'); return; }
+    ask('Code du professeur pour quitter le mode examen (si le code est perdu, il n\u2019est plus demandé 4 h après le début) :',async v=>{
+      if(await checkCode((v||'').trim(),x.code)){ codeFails=0; done(); return; }
+      codeFails++; if(codeFails>=3){ const sec=30*Math.pow(2,Math.min(codeFails-3,5)); codeLockUntil=Date.now()+sec*1000; toast('Code incorrect. Trop d\u2019essais : attends '+sec+' s.'); }
+      else toast('Code incorrect'); },{input:true,placeholder:'code',ok:'Quitter'}); }
   else ask('Quitter le mode examen ? Les aides seront de nouveau disponibles.',done,{ok:'Quitter'});
 }
 function applyExam(){
@@ -2417,7 +2505,7 @@ try{
     navigator.serviceWorker.register('sw.js').catch(()=>{});
 }catch(e){}
 // ouvrir un fichier .mathdys directement depuis l'ordinateur (application installée, Chrome/Edge)
-try{ if('launchQueue' in window) window.launchQueue.setConsumer(async p=>{ for(const h of (p.files||[])){ const f=await h.getFile(); loadFileText(await f.text(), f.name, h); } }); }catch(e){}
+try{ if('launchQueue' in window) window.launchQueue.setConsumer(async p=>{ for(const h of (p.files||[])){ const f=await h.getFile(); const t=await readText(f); if(t!==null) loadFileText(t, f.name, h); } }); }catch(e){}
 
 /* ============ Auto-test (ouvrir le site avec #test à la fin de l'adresse) ============ */
 function runSelfTest(){
@@ -2490,6 +2578,10 @@ function runSelfTest(){
   ok('panneau des pages présent',!!document.getElementById('pagesList'));
   ok('thème automatique : suit l’ordinateur',(()=>{ const t=state.settings.theme; state.settings.theme='auto'; const r=themeNow()===(darkMQ.matches?'sombre':'clair'); state.settings.theme=t; return r; })());
   ok('logo présent dans la barre',!!document.querySelector('header .logo'));
+  ok('sécurité : rien n’a été bloqué par la politique de sécurité',!(window.__csp&&window.__csp.length),(window.__csp||[]).join(' · '));
+  ok('sécurité : fichier piégé nettoyé',(()=>{ const r=cleanRows([{type:'math',value:'\\href{javascript:alert(1)}{x}'},{type:'img',value:{src:'https://exemple.org/pixel.png',w:'100%;position:fixed'}},{type:'graph',value:{fns:'x'}},{type:'text',value:{a:1}},{type:'bidon'}]);
+    return r.length===4 && !/href/.test(r[0].value) && r[1].value.src==='' && r[1].value.w===100 && r[2].value===undefined && r[3].value===''; })());
+  ok('sécurité : pas de pollution de prototype',(()=>{ const r=cleanRows(JSON.parse('[{"type":"math","value":"x","__proto__":{"locked":true}}]')); return r[0].locked!==true && !({}).locked; })());
   ok('éditeur de formules MathLive chargé',!!MFE,'MathLive ne s’est pas chargé');
   if(MFE) ok('éditeur de formules : copie du dépôt (sans autre site)',!!window.__mathliveLocal || location.protocol==='file:','chargé depuis jsDelivr : lance l’action « Installer l’éditeur de formules » sur GitHub');
   ok('enregistrement dans le navigateur',canStore);
@@ -2498,7 +2590,7 @@ function runSelfTest(){
 function showSelfTest(){
   const res=runSelfTest(); const bad=res.filter(r=>!r.ok);
   const d=document.getElementById('helpBody');
-  d.innerHTML='<h3>Auto-test : '+(res.length-bad.length)+' / '+res.length+' réussis</h3><table>'+res.map(r=>'<tr><td>'+(r.ok?'✅':'❌')+' '+r.name+'</td><td>'+(r.ok?'':r.detail)+'</td></tr>').join('')+'</table>';
+  d.innerHTML='<h3>Auto-test : '+(res.length-bad.length)+' / '+res.length+' réussis</h3><table>'+res.map(r=>'<tr><td>'+(r.ok?'✅':'❌')+' '+esc(r.name)+'</td><td>'+(r.ok?'':esc(r.detail))+'</td></tr>').join('')+'</table>';
   document.getElementById('helpDlg').classList.add('open');
   return res;
 }
@@ -2510,6 +2602,18 @@ refreshFileStatus();
 window.__mathdysStarted=true;
 const backupReminder=()=>{ if(isExam()) return; const n=state.pages.filter(p=>p.rows.some(r=>!isEmpty(r))).length; const last=state.lastBackup?new Date(state.lastBackup):null;
   if(n>=5 && (!last || Date.now()-last>30*864e5)) setTimeout(()=>toast('Pense à faire une sauvegarde complète de ton cahier ('+n+' pages)','Sauvegarder',saveAll),4000); };
+(function(){ if(location.hostname!=='mathdys.github.io') return; let framed=false; try{ framed=window.top!==window.self; }catch(e){ framed=true; }
+  if(!framed) return;
+  document.documentElement.innerHTML='';
+  const d=document.createElement('div'); d.style.cssText='font:18px Arial,sans-serif;padding:2em;max-width:36em';
+  const a=document.createElement('a'); a.href='https://mathdys.github.io/'; a.target='_blank'; a.rel='noopener'; a.textContent='Ouvrir MathDys dans son propre onglet';
+  d.append('Pour protéger ton cahier, MathDys ne s’ouvre pas à l’intérieur d’un autre site. ',a); document.body?document.body.append(d):document.documentElement.append(d); throw new Error('MathDys : intégration refusée'); })();
+// polices : si la copie du dépôt manque, on reprend Google Fonts (et rien ne casse)
+(function(){ const l=document.getElementById('fontsLocal'); let ok=false; try{ ok=!!(l&&l.sheet&&l.sheet.cssRules.length); }catch(e){ ok=true; }
+  window.__fontsLocal=ok; if(ok||!l) return;
+  const g=document.createElement('link'); g.rel='stylesheet'; g.referrerPolicy='no-referrer';
+  g.href='https://fonts.googleapis.com/css2?family=Andika&family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;500;600;700&display=swap';
+  document.head.append(g); })();
 const start=()=>{ const R=page().rows; focusRow(R[R.length-1].id,'end'); backupReminder(); if(location.hash==='#test') setTimeout(showSelfTest,600); else if(!state.seenHelp && !isExam()) setTimeout(startTour,400); };
 if(window.customElements && customElements.whenDefined && MFE){ customElements.whenDefined('math-field').then(()=>setTimeout(start,150)); } else start();
 if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>setTimeout(alignAll,50));

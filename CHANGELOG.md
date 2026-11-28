@@ -1,5 +1,15 @@
 # Nouveautés de MathDys
 
+## Version 1.3.2 — sécurité
+- **Fichiers vérifiés de fond en comble** : un fichier `.mathdys` piégé (envoyé par quelqu'un d'autre) ne peut plus rien exécuter, ni faire charger une image d'un autre site, ni faire planter MathDys. Un bloc abîmé s'affiche avec un bouton « Le remettre à zéro » au lieu de bloquer la page. Les fichiers de plus de 40 Mo ne sont pas lus.
+- **Formules** : les commandes LaTeX qui fabriquent des liens ou du HTML (`\href`, `\htmlData`…) sont neutralisées.
+- **Politique de sécurité (CSP)** : seuls les scripts du site peuvent s'exécuter. La copie de secours de l'éditeur de formules (jsDelivr) est vérifiée par son empreinte.
+- **Polices rangées dans le dépôt** : plus aucune requête vers Google Fonts (l'adresse IP des élèves n'est plus envoyée à Google). À installer avec l'action « Installer l'éditeur de formules et les polices ».
+- **Mode examen** : le code du professeur est gardé sous forme d'empreinte SHA-256 salée, et après 3 erreurs il faut attendre avant de réessayer.
+- **Intégration refusée** : le site ne s'ouvre plus à l'intérieur d'une autre page (protection contre les pages pièges).
+- **Hors ligne** : un fichier manquant n'est plus remplacé par la page d'accueil.
+- **GitHub** : les tests n'ont plus que le droit de lire le dépôt ; nouvelle page SECURITY.md pour signaler une faille.
+
 ## Version 1.3.1 — plus aucune dépendance à un autre site
 - **Éditeur de formules rangé dans le dépôt** (`lib/mathlive/`, installé par l'action GitHub « Installer l'éditeur de formules ») : MathDys marche même si le réseau de l'établissement bloque jsDelivr, et hors ligne dès la première visite. Les formules utilisent maintenant les vraies polices de maths de MathLive.
 - Si la copie manque, MathDys reprend automatiquement la même version sur jsDelivr : rien ne casse.

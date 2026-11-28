@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'sha256-k896pVE0TWqqNggRArodi1PB3Lk44Cjojb8U3xtung4='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MathDys — cahier de maths</title>
 <meta name="description" content="Cahier de maths au clavier pour les élèves multi-dys. Aucun compte, tout reste sur ton ordinateur.">
@@ -9,16 +10,17 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Andika&family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
-<meta name="mathdys-version" content="1.3.1">
+<meta name="referrer" content="no-referrer">
+<!-- Polices (Lexend, Atkinson Hyperlegible, Andika) rangées dans le dépôt : aucune requête vers Google.
+     Si elles manquent, app.js les reprend chez Google Fonts. -->
+<link rel="stylesheet" id="fontsLocal" href="lib/fonts/fonts.css">
+<meta name="mathdys-version" content="1.3.2">
 <!-- Éditeur de formules MathLive 0.104.2 (version figée).
      D'abord la copie rangée dans le dépôt (lib/mathlive/, installée par l'action « Installer l'éditeur de formules ») :
      MathDys ne dépend alors d'aucun autre site. Si elle manque, on prend la même version sur jsDelivr. -->
-<script src="lib/mathlive/mathlive.min.js?v=0.104.2" onload="window.__mathliveLocal=true"></script>
-<script>if(!window.MathfieldElement&&!window.MathLive){document.write('<script src="https://cdn.jsdelivr.net/npm/mathlive@0.104.2/dist/mathlive.min.js"><\/script>');}</script>
-<link rel="stylesheet" href="style.css?v=1.3.1">
+<script src="lib/mathlive/mathlive.min.js?v=0.104.2"></script>
+<script>window.__csp=[];document.addEventListener('securitypolicyviolation',function(e){window.__csp.push(e.effectiveDirective+' '+(e.blockedURI||'inline'));});window.__mathliveLocal=!!(window.MathfieldElement||window.MathLive);if(!window.__mathliveLocal){document.write('<script src="https://cdn.jsdelivr.net/npm/mathlive@0.104.2/dist/mathlive.min.js" integrity="sha256-4XfAgmBdf1fSt94pbK1+yfrgNRSU6KYyIiI83iJoMzk=" crossorigin="anonymous" referrerpolicy="no-referrer"><\/script>');}</script>
+<link rel="stylesheet" href="style.css?v=1.3.2">
 </head>
 <body>
 <div class="exambar" id="examBar" hidden role="status"><span class="ex-txt"></span><button class="btn" id="examQuit">Quitter le mode examen</button></div>
@@ -161,7 +163,7 @@
 <!-- Mode examen -->
 <div class="overlay" id="examDlg"><div class="dialog" style="max-width:600px" role="dialog" aria-modal="true" aria-label="Mode examen">
   <h2>Mode examen</h2>
-  <p class="op-msg" style="font-size:.8em">Pour un contrôle, le brevet ou le bac : les aides qui donnent des réponses sont coupées (vérification des étapes, aide-mémoire, abréviations, « Vérifier » des opérations, calculs automatiques des arbres et des tableaux), ainsi que l’accès aux autres pages et aux fichiers. Un bandeau reste affiché, et l’heure de début est imprimée sur la copie.</p>
+  <p class="op-msg" style="font-size:.8em">Pour un contrôle, le brevet ou le bac : les aides qui donnent des réponses sont coupées (vérification des étapes, aide-mémoire, abréviations, « Vérifier » des opérations, calculs automatiques des arbres et des tableaux), ainsi que l’accès aux autres pages et aux fichiers. Un bandeau reste affiché, et l’heure de début est imprimée sur la copie. Le mode examen décourage la triche mais ne la rend pas impossible : la surveillance du professeur reste nécessaire.</p>
   <div class="field"><label for="exCalc">Couper aussi la calculatrice (Ctrl+Entrée)</label><input type="checkbox" id="exCalc" checked></div>
   <div class="field"><label for="exGraph">Couper aussi les graphiques de fonctions</label><input type="checkbox" id="exGraph"></div>
   <div class="field"><label for="exCode">Code pour en sortir (facultatif, gardé par le professeur)</label><input type="password" id="exCode" class="btn" style="width:9em;text-align:left" autocomplete="off"></div>
@@ -189,6 +191,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="drop" id="drop">Lâche le fichier ici pour l’ouvrir</div>
 
-<script src="app.js?v=1.3.1"></script>
+<script src="app.js?v=1.3.2"></script>
 </body>
 </html>

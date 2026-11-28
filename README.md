@@ -37,7 +37,7 @@ Il est pensé pour les élèves dyspraxiques, dyslexiques et dyscalculiques, de 
 
 **Pour les professeurs**
 - **Fiches d'exercices** : des lignes d'énoncé protégées que l'élève complète, sans pouvoir écraser la fiche
-- **Mode examen** : les aides qui donnent des réponses sont coupées, l'heure de début est imprimée sur la copie
+- **Mode examen** : les aides qui donnent des réponses sont coupées, l'heure de début est imprimée sur la copie. Il décourage la triche mais ne remplace pas la surveillance : un élève à l'aise en informatique peut le contourner
 
 **Confort**
 - **Thème clair ou sombre automatique** (suit l'ordinateur, bouton lune / soleil), impression toujours en clair
@@ -53,6 +53,13 @@ Toute l'aide est dans le logiciel : touche **F1**. Les nouveautés sont dans [CH
 - **Aucun compte, aucune inscription.**
 - Les cahiers sont enregistrés **sur votre ordinateur**, dans des fichiers `.mathdys` (Ctrl+S pour enregistrer, Ctrl+O pour ouvrir).
 - Rien n'est envoyé sur un serveur : le site ne fait que s'afficher, tout se passe dans votre navigateur. La lecture à voix haute utilise la voix de votre ordinateur.
+- **Aucun autre site n'est contacté** : l'éditeur de formules et les polices sont rangés dans ce dépôt (dossier `lib/`). Pas de Google Fonts, pas de statistiques, pas de publicité, pas de cookie.
+
+## Sécurité
+
+- Un fichier `.mathdys` peut venir de n'importe qui : MathDys le vérifie entièrement avant de l'afficher et ne peut rien exécuter de ce qu'il contient.
+- Une politique de sécurité (CSP) n'autorise que les scripts du site. La copie de secours de l'éditeur de formules est vérifiée par son empreinte.
+- Une faille ? Voir [SECURITY.md](SECURITY.md).
 
 ## Sans Internet
 

@@ -1,9 +1,9 @@
 /* MathDys — service worker : garde une copie du site pour qu'il marche sans Internet.
    Aucune donnée des cahiers ne passe par ici : seuls les fichiers du site sont mis en cache. */
-const VERSION = 'mathdys-1.3.1';
+const VERSION = 'mathdys-1.3.2';
 const CORE = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest',
               './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
-              './lib/mathlive/mathlive.min.js?v=0.104.2'];  // l'éditeur de formules du dépôt (ses polices sont gardées à la première utilisation)
+              './lib/mathlive/mathlive.min.js?v=0.104.2', './lib/fonts/fonts.css'];  // l'éditeur de formules du dépôt (ses polices sont gardées à la première utilisation)
 const CDN = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
@@ -26,8 +26,9 @@ function networkFirst(req) {
   const url = req.url;
   return new Promise(resolve => {
     let done = false;
+    // hors ligne : la copie gardée ; la page d'accueil seulement pour une page (jamais à la place d'un script)
     const fallback = () => caches.match(req, { ignoreSearch: true })
-      .then(r => r || caches.match('./index.html'))
+      .then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : null))
       .then(r => { if (!done && r) { done = true; resolve(r); } return r; });
     const timer = setTimeout(fallback, 4000);
     fetch(url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
@@ -51,5 +52,6 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) e.respondWith(networkFirst(req));
+  // tout le reste (autres sites) n'est jamais mis en cache
   else if (CDN.includes(url.hostname)) e.respondWith(cacheFirst(req));
 });

@@ -31,7 +31,14 @@ Pas d'installation, pas de framework, pas de serveur : une page web statique.
 Le numéro de version est écrit à **trois endroits** qui doivent être identiques : `APP_VERSION` dans `app.js`, la balise `<meta name="mathdys-version">` dans `index.html`, et `VERSION` dans `sw.js`. Les liens vers `app.js?v=…` et `style.css?v=…` portent aussi ce numéro, pour que le navigateur ne mélange jamais deux versions. L'auto-test vérifie que la page et le code sont de la même version.
 
 ## Héberger l'éditeur de formules soi-même (facultatif)
-MathDys charge d'abord la copie de MathLive 0.104.2 rangée dans `lib/mathlive/` ; si elle manque, il prend la même version sur jsDelivr. Cette copie est installée par l'action GitHub « Installer l'éditeur de formules » (onglet Actions → Run workflow), qui la télécharge depuis npm. Pour changer de version, modifier `VERSION` dans `.github/workflows/mathlive.yml` et la même version dans `index.html` (les deux balises `<script>` et le service worker), puis relancer l'action.
+MathDys charge d'abord la copie de MathLive 0.104.2 rangée dans `lib/mathlive/`, et les polices rangées dans `lib/fonts/` ; s'il en manque, il prend MathLive sur jsDelivr (vérifié par son empreinte SRI) et les polices sur Google Fonts. Ces copies sont installées par l'action GitHub « Installer l'éditeur de formules et les polices » (onglet Actions → Run workflow), qui les télécharge depuis npm et vérifie l'empreinte de MathLive. Pour changer de version de MathLive : modifier `VERSION` et `SRI` dans `.github/workflows/mathlive.yml`, puis la version et l'empreinte `integrity` dans `index.html` et la version dans le service worker, et relancer l'action.
+
+### Sécurité
+
+- `index.html` porte une politique de sécurité (CSP) générée par `build.py` : **pas de `onclick="…"` ni d'autre gestionnaire dans le HTML**, pas d'`eval`, pas de script venant d'un autre site. Un petit script dans la page est autorisé par son empreinte, calculée automatiquement au moment du build.
+- Tout ce qui vient d'un fichier ou de la mémoire du navigateur passe par `cleanRows` / `cleanPage` / `cleanSettings` : ajoutez-y la vérification de tout nouveau champ ou type de bloc.
+- N'utilisez `innerHTML` qu'avec du texte écrit dans le code ; pour le reste, `textContent`.
+- Faille trouvée : voir [SECURITY.md](SECURITY.md).
 
 ## Vérifier qu'on n'a rien cassé
 - Ouvre le site avec `#test` à la fin de l'adresse : tout doit être ✅.
